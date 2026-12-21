@@ -1,0 +1,45 @@
+{
+  "name": "synz",
+  "version": "0.1.0",
+  "description": "SYNZ (Sandboxed YAML Native Zero-hypervisor) — Container engine, MicroVM & WSL2 runtime, Compose, BuildKit, and drop-in Docker CLI.",
+  "main": "src/dock/index.js",
+  "bin": {
+    "synz": "./bin/synz.js"
+  },
+  "scripts": {
+    "start": "node bin/synz.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js"
+  },
+  "keywords": [
+    "synz",
+    "containers",
+    "oci",
+    "microvm",
+    "zero-vm",
+    "compose",
+    "buildkit",
+    "crun"
+  ],
+  "author": "Raman Singh",
+  "license": "Apache-2.0",
+  "homepage": "https://synz.dev",
+  "dependencies": {
+    "chalk": "^4.1.2",
+    "fs-extra": "^11.1.1",
+    "js-yaml": "^5.4.3"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "native/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "optionalDependencies": {
+    "better-sqlite3": "^9.6.0"
+  }
+}

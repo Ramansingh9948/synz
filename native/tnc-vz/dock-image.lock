@@ -1,0 +1,46 @@
+# dock VM image inputs, pinned by sha256. build-dock-image.sh refuses anything else.
+# Source: https://dl-cdn.alpinelinux.org/alpine/v3.20/main/<arch>/<package>.apk
+# format: apk <arch> <package-version> <sha256>
+apk aarch64 libcap2-2.78-r0           80cfbaffa9b278a4a4cbb0ebe0290232925dcaa9d6b45673b2b1cd6c6d92b200
+apk aarch64 zstd-libs-1.5.6-r0        accb18819efcfaead2c9e04ec632ab3941bbe03af44af1754f65b7321030de70
+apk aarch64 libelf-0.191-r0           3d341767deb1b97b606a12576729299a8a29e46c85af1d40989516f5fec8573e
+apk aarch64 libmnl-1.0.5-r2           0136c982ed2e1b1daa3f0c8f5857584796eb627e7feec67bf0df48cfc0d22e80
+apk aarch64 iproute2-minimal-6.9.0-r0 9fbd717deee77e795ec805abb53426ceb230f7716c31507f7f87781a1d411faa
+apk aarch64 libnftnl-1.2.6-r0         a2df3702ab7809899486be6d1d2366d1c50ba2862523fd092bf4088aa3a47672
+apk aarch64 libxtables-1.8.10-r3      49999935f1f5175068823fea77d15e06ea1924cb9836f97f04567811c403eaba
+apk aarch64 iptables-1.8.10-r3        8847bfc716cdeef79c2829dc1e850447e0289137d3472e26a6f7fa5ce69e51be
+apk aarch64 libcom_err-1.47.0-r5      fcfaf6d0ab9c4074d765f298f2b7b14c162709e55b79740635f1990f9f69c865
+apk aarch64 e2fsprogs-libs-1.47.0-r5  16d1de6bacdbe102d900c12f6dbf92863ec67a035d0e0d1ca6e0c0b9196f96d4
+apk aarch64 e2fsprogs-1.47.0-r5       610f68cc46a63fd60124c85adf09b8ccd80e97f9d624b641aaa2006139e76fca
+apk aarch64 busybox-static-1.36.1-r31   1d8e7a7fc2ed69bdb8eb7be9d962489c21a0f75b72d8a325437c8a09d4cfac70
+
+# Kernel modules copied from ~/.tnc/kernel/modloop-virt, in load order.
+# iptables in Alpine 3.20 is the nftables backend (iptables-nft).
+module kernel/net/netfilter/nfnetlink.ko
+module kernel/lib/libcrc32c.ko
+module kernel/net/netfilter/nf_tables.ko
+module kernel/net/ipv6/netfilter/nf_defrag_ipv6.ko
+module kernel/net/ipv4/netfilter/nf_defrag_ipv4.ko
+module kernel/net/netfilter/nf_conntrack.ko
+module kernel/net/netfilter/nf_nat.ko
+module kernel/net/netfilter/nft_chain_nat.ko
+module kernel/net/netfilter/nft_masq.ko
+module kernel/net/netfilter/x_tables.ko
+module kernel/net/netfilter/nft_compat.ko
+module kernel/net/netfilter/xt_MASQUERADE.ko
+module kernel/net/netfilter/xt_conntrack.ko
+module kernel/net/netfilter/nft_ct.ko
+module kernel/net/llc/llc.ko
+module kernel/net/802/stp.ko
+module kernel/net/bridge/bridge.ko
+# data disk (ext4 on virtio-blk) and memory balloon
+module kernel/lib/crc16.ko
+module kernel/fs/mbcache.ko
+module kernel/fs/jbd2/jbd2.ko
+module kernel/fs/ext4/ext4.ko
+module kernel/drivers/block/virtio_blk.ko
+module kernel/drivers/virtio/virtio_balloon.ko
+# binfmt_misc: linux/amd64 images through Rosetta 2 (Apple Silicon)
+module kernel/fs/binfmt_misc.ko
+# host alias (host.tnc.internal): REDIRECT to the hostfwd relay
+module kernel/net/netfilter/xt_REDIRECT.ko

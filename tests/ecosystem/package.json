@@ -1,0 +1,12 @@
+{
+  "name": "dock-ecosystem-checks",
+  "private": true,
+  "description": "Unmodified third-party container tools driven against the dock socket. See README.md.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 *.test.mjs"
+  },
+  "devDependencies": {
+    "@devcontainers/cli": "0.89.0",
+    "testcontainers": "12.2.1"
+  }
+}

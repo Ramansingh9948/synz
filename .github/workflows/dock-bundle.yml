@@ -1,0 +1,224 @@
+name: dock bundles
+
+# Builds every dock runtime bundle from native/bundle/bundle.lock (sha256-pinned
+# inputs) plus the synz package, in one run:
+#   tnc-dock-vm-{x86_64,aarch64}.tar.gz   macOS MicroVM (Intel / Apple Silicon)
+#   tnc-dock-wsl-{x86_64,aarch64}.tar.gz  Windows WSL2 distro (x64 / ARM64)
+#   tnc-shim-linux-*, crun-linux-*        native Linux
+#   tnc-vz-darwin-universal               macOS launcher (Intel + Apple Silicon)
+#   tnc-tray-darwin-universal.tar.gz      the menu-bar app (SYNZ.app)
+#   SYNZ-*.pkg / .dmg, SYNZ-*-setup.exe, synz-*-linux-*.tar.gz
+#                                         self-contained installers (own Node.js)
+#   thinkncollab-shell.tgz                synz itself (npm install -g <url>)
+#   manifest.json                         sha256 + size of everything above
+#
+# Branch pushes keep the result as a workflow artifact ("dock-bundle").
+# Pushing a tag dock-bundle-v<version> (version = BUNDLE_VERSION in
+# src/dock/setup/index.js) also publishes it as a GitHub release in the public
+# repository named by the DOCK_RELEASE_REPO variable, using the DOCK_RELEASE_TOKEN
+# secret. thinkncollab.com/downloads/dock serves that release (site backend
+# routes/dockDownloadRoutes.js), so `synz dock setup` picks it up.
+#
+#   git tag dock-bundle-v0.2.1 && git push origin dock-bundle-v0.2.1
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'shell/**']
+    tags: ['dock-bundle-v*']
+    paths: ['native/**', 'src/dock/setup/**', 'src/dock/tray/**', '.github/workflows/dock-bundle.yml']
+
+jobs:
+  linux-side:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q squashfs-tools cpio
+          curl -fsSL https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz | tar -xJ -C /opt
+          echo /opt/zig-x86_64-linux-0.17.0 >> "$GITHUB_PATH"
+      - run: native/bundle/build.sh ${{ matrix.arch }} out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.arch }}
+          path: out/
+
+  darwin:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: native/bundle/build.sh darwin out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-darwin
+          path: out/
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: Pack
+        run: |
+          mkdir out
+          npm pack --pack-destination out
+          mv out/thinkncollab-shell-*.tgz out/thinkncollab-shell.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-package
+          path: out/
+
+  manifest:
+    needs: [linux-side, darwin, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - run: mkdir out && cp parts/*/* out/ && native/bundle/build.sh manifest out "$(node -p "require('./src/dock/setup').BUNDLE_VERSION")"
+      - name: Every platform is present
+        run: |
+          for f in tnc-dock-vm-x86_64.tar.gz tnc-dock-vm-aarch64.tar.gz tnc-dock-wsl-x86_64.tar.gz tnc-dock-wsl-aarch64.tar.gz \
+                   tnc-shim-linux-x86_64 tnc-shim-linux-aarch64 crun-linux-x86_64 crun-linux-aarch64 \
+                   tnc-vz-darwin-universal tnc-tray-darwin-universal.tar.gz thinkncollab-shell.tgz manifest.json; do
+            test -s "out/$f" || { echo "::error::missing $f"; exit 1; }
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dock-bundle
+          path: out/
+
+  # Self-contained installers (own Node.js, no npm needed) built from the bundle above.
+  installer-macos:
+    needs: manifest
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dock-bundle
+          path: bundle
+      # Signing runs when the secrets exist (Developer ID certificates in the runner keychain,
+      # a notarytool profile); otherwise the installer is signed ad hoc.
+      - run: native/installer/build-macos.sh bundle installers
+        env:
+          TNC_SIGN_IDENTITY: ${{ secrets.TNC_SIGN_IDENTITY }}
+          TNC_INSTALLER_IDENTITY: ${{ secrets.TNC_INSTALLER_IDENTITY }}
+          TNC_NOTARY_PROFILE: ${{ secrets.TNC_NOTARY_PROFILE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: installers/
+
+  installer-linux:
+    needs: manifest
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dock-bundle
+          path: bundle
+      - run: native/installer/build-linux.sh ${{ matrix.arch }} bundle installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux-${{ matrix.arch }}
+          path: installers/
+
+  installer-windows:
+    needs: manifest
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: choco install innosetup -y --no-progress
+      - uses: actions/download-artifact@v4
+        with:
+          name: dock-bundle
+          path: bundle
+      - run: pwsh native/installer/windows/build-windows.ps1 -Bundle bundle -Out installers -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows-${{ matrix.arch }}
+          path: installers/
+
+  publish:
+    needs: [manifest, installer-macos, installer-linux, installer-windows]
+    if: startsWith(github.ref, 'refs/tags/dock-bundle-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      REPO: ${{ vars.DOCK_RELEASE_REPO }}
+      GH_TOKEN: ${{ secrets.DOCK_RELEASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dock-bundle
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Check tag, version and checksums
+        run: |
+          test -n "$REPO" || { echo "::error::set the DOCK_RELEASE_REPO variable (owner/name of the public release repository)"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "::error::set the DOCK_RELEASE_TOKEN secret (token with contents: write on $REPO)"; exit 1; }
+          TAG="${GITHUB_REF#refs/tags/}"
+          VERSION="$(node -p "require('./out/manifest.json').version")"
+          test "$TAG" = "dock-bundle-v$VERSION" || { echo "::error::tag $TAG does not match bundle version $VERSION (src/dock/setup/index.js BUNDLE_VERSION)"; exit 1; }
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const m = require("./out/manifest.json");
+            for (const [name, meta] of Object.entries(m.files)) {
+              const sum = crypto.createHash("sha256").update(fs.readFileSync("out/" + name)).digest("hex");
+              if (sum !== meta.sha256) { console.error("sha256 mismatch: " + name); process.exit(1); }
+            }
+            console.log("verified " + Object.keys(m.files).length + " files");'
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Publish release
+        run: |
+          TAG="dock-bundle-v$VERSION"
+          NOTES="dock runtime bundle $VERSION, built from ${GITHUB_SHA::12} of $GITHUB_REPOSITORY. Install: synz dock setup"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* installers/* --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --latest --notes "$NOTES"
+          else
+            gh release create "$TAG" out/* installers/* --repo "$REPO" --title "dock bundle $VERSION" --notes "$NOTES" --latest
+          fi
+          echo "published https://github.com/$REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

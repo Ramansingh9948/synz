@@ -1,0 +1,254 @@
+name: dock (native Linux)
+
+# Runs the dock engine natively on Linux (as root, crun + overlayfs + netns)
+# and checks it with the check suite (API + synz commands) and the e2e suite.
+
+on:
+  push:
+    branches: [main, 'shell/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  dock-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TNC_REQUIRE_LOGIN: 'off'          # engine suites run without a SYNZ account
+      TNC_DOCK_HOME: /tmp/tnc-dock-home
+      TNC_SHIM: /usr/local/bin/tnc-shim
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          sudo apt-get update -q
+          sudo apt-get install -y -q crun iproute2 iptables
+          crun --version
+
+      - name: Build tnc-shim
+        run: sudo gcc -O2 -Wall -o "$TNC_SHIM" native/tnc-shim/shim.c
+
+      - name: Start dock daemon (root)
+        run: |
+          sudo -E env "PATH=$PATH" node bin/synz.js dock start
+          sudo -E env "PATH=$PATH" node bin/synz.js dock status
+
+      - name: Check suite (API + synz commands)
+        run: sudo -E env "PATH=$PATH" node bin/synz.js dock check --md check-linux.md
+
+      - name: End-to-end checks
+        run: sudo -E env "PATH=$PATH" node tests/dock-e2e.js
+
+      - name: macvlan / ipvlan and IPv6 networks
+        run: |
+          set -e
+          T="sudo -E env PATH=$PATH node bin/synz.js"
+          # a LAN of its own for the test: a dummy interface (the runner's network drops unknown MACs)
+          sudo ip link add tnclan0 type dummy && sudo ip addr add 10.77.0.1/24 dev tnclan0 && sudo ip link set tnclan0 up
+          $T network create -d macvlan --subnet 10.77.0.0/24 --gateway 10.77.0.1 --ip-range 10.77.0.64/27 --parent tnclan0 lan1
+          $T run -d --name m1 --network lan1 alpine:3.20 sleep 120
+          $T exec m1 ip -d link show dev eth0 | grep -q macvlan
+          $T exec m1 ip -4 addr show dev eth0 | grep -q "inet 10.77.0.6[4-9]\|inet 10.77.0.[7-9][0-9]"
+          $T run --rm --network lan1 alpine:3.20 ping -c 2 -W 2 m1
+          $T run --rm --network lan1 alpine:3.20 nslookup m1 127.0.0.11 | grep -q "Address: 10.77.0."
+          $T network create -d ipvlan --subnet 10.77.0.0/24 --gateway 10.77.0.1 --ip-range 10.77.0.128/27 --parent tnclan0 lan2
+          $T run --rm --network lan2 alpine:3.20 ip -d link show dev eth0 | grep -q ipvlan
+          $T rm -f m1 && $T network rm lan1 lan2
+          # IPv6 dual stack
+          $T network create --ipv6 v6net
+          $T run -d --name v6a --network v6net alpine:3.20 sleep 120
+          $T exec v6a ip -6 addr show dev eth0 | grep -q "inet6 fd"
+          $T run --rm --network v6net alpine:3.20 ping -6 -c 2 -W 2 v6a
+          $T run --rm --network v6net alpine:3.20 nslookup -type=aaaa v6a 127.0.0.11 | grep -q "Address: fd"
+          $T rm -f v6a && $T network rm v6net
+
+      - name: Overlay network to another machine (VXLAN)
+        run: |
+          set -e
+          T="sudo -E env PATH=$PATH node bin/synz.js"
+          # the "other machine": a namespace on its own link with a VXLAN end and one address on the overlay
+          sudo ip netns add peer
+          sudo ip link add vpeer0 type veth peer name vpeer1 && sudo ip link set vpeer1 netns peer
+          sudo ip addr add 192.0.2.1/24 dev vpeer0 && sudo ip link set vpeer0 up
+          sudo ip -n peer addr add 192.0.2.2/24 dev vpeer1 && sudo ip -n peer link set vpeer1 up && sudo ip -n peer link set lo up
+          sudo ip -n peer link add vx type vxlan id 4242 dstport 4789 local 192.0.2.2
+          sudo ip netns exec peer bridge fdb append 00:00:00:00:00:00 dev vx dst 192.0.2.1
+          sudo ip -n peer addr add 10.50.2.5/16 dev vx && sudo ip -n peer link set vx mtu 1450 up
+          $T network create -d overlay --subnet 10.50.0.0/16 --ip-range 10.50.1.0/24 -o peers=192.0.2.2 -o vni=4242 -o local=192.0.2.1 ov
+          $T run -d --name o1 --network ov alpine:3.20 sleep 120
+          $T exec o1 ip -4 addr show dev eth0 | grep -q "inet 10.50.1."
+          $T exec o1 ping -c 2 -W 3 10.50.2.5
+          sudo ip netns exec peer ping -c 2 -W 3 "$($T inspect o1 | grep -m1 '"IPAddress": "10.50' | grep -o '10[0-9.]*')"
+          # the other machine's engine announces its containers' names on the overlay
+          sudo ip netns exec peer python3 -c "import socket,json; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1); s.bind(('10.50.2.5',0)); s.sendto(json.dumps({'t':'tnc-overlay','v':1,'vni':4242,'from':'10.50.2.5','records':[['remote-db','10.50.2.5']]}).encode(),('10.50.255.255',7946))"
+          sleep 2
+          $T exec o1 nslookup remote-db 127.0.0.11 | grep -q "Address: 10.50.2.5"
+          $T rm -f o1 && $T network rm ov
+          ! ip link show | grep -q tncx-
+
+      - name: userns-remap
+        run: |
+          set -e
+          T="sudo -E env PATH=$PATH node bin/synz.js"
+          $T dock stop
+          sudo -E env "PATH=$PATH" TNC_DOCK_USERNS_REMAP=default node bin/synz.js dock start
+          $T system info | grep -q "userns *remapped"
+          $T run --rm alpine:3.20 cat /proc/self/uid_map | grep -Eq "^ *0 +[1-9][0-9]{4,} +65536"
+          $T run --rm alpine:3.20 sh -c 'touch /x && id -u' | grep -qx 0
+          $T run -d --name web nginx:alpine && sleep 2 && $T exec web wget -qO- http://127.0.0.1/ | grep -q nginx
+          $T run --rm --privileged alpine:3.20 true && exit 1 || true
+          $T run --rm --privileged --userns host alpine:3.20 true
+          $T rm -f web
+          $T dock stop
+          sudo -E env "PATH=$PATH" node bin/synz.js dock start
+
+      - name: Image scan, SBOM and signatures (OSV, a local registry)
+        run: |
+          set -e
+          T="sudo -E env PATH=$PATH node bin/synz.js"
+          $T pull alpine:3.18.0
+          $T image scan --severity CRITICAL alpine:3.18.0 | tee scan.txt
+          grep -q CRITICAL scan.txt
+          $T image scan --exit-code 3 --severity CRITICAL alpine:3.18.0 >/dev/null && exit 1 || [ $? -eq 3 ]
+          $T scan --sbom cyclonedx alpine:3.18.0 | grep -q '"bomFormat": "CycloneDX"'
+          $T run -d --name reg -p 5000:5000 registry:2 && sleep 3
+          $T tag alpine:3.18.0 localhost:5000/team/alpine:1 && $T push localhost:5000/team/alpine:1
+          TNC_SIGN_PASSWORD= node bin/synz.js trust key generate --output /tmp/keys
+          $T trust sign --key /tmp/keys/tnc-sign.key localhost:5000/team/alpine:1
+          $T trust verify --key /tmp/keys/tnc-sign.pub localhost:5000/team/alpine:1
+          $T rm -f reg
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Logs and report
+        if: always()
+        run: |
+          cat check-linux.md || true
+          sudo cat "$TNC_DOCK_HOME/dock.log" | tail -200 || true
+          echo "## dock check (native Linux)" >> "$GITHUB_STEP_SUMMARY"
+          cat check-linux.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  # The way the installer runs dock: a systemd service as root with the default
+  # home, the shared socket /run/synz/dock.sock used by a member of the
+  # tnc-dock group, system-wide settings in /etc/synz, and Secret Service logins.
+  dock-linux-system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TNC_REQUIRE_LOGIN: 'off'
+      TNC_SHIM: /usr/local/bin/tnc-shim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - name: Install dependencies
+        run: |
+          npm ci
+          sudo apt-get update -q
+          sudo apt-get install -y -q crun iproute2 iptables libsecret-tools gnome-keyring dbus-x11
+          sudo gcc -O2 -Wall -o "$TNC_SHIM" native/tnc-shim/shim.c
+      - name: systemd service (dock autostart on)
+        run: |
+          sudo groupadd -f tnc-dock
+          sudo usermod -aG tnc-dock "$USER"
+          sudo env "PATH=$PATH" "TNC_SHIM=$TNC_SHIM" node bin/synz.js dock autostart on
+          cat /etc/systemd/system/tnc-dock.service
+          sudo systemctl start tnc-dock.service
+          for i in $(seq 1 50); do test -S /run/synz/dock.sock && break; sleep 0.2; done
+          ls -la /run/synz
+          test "$(stat -c %G /run/synz/dock.sock)" = tnc-dock
+      - name: A tnc-dock member uses the engine without sudo
+        run: |
+          sg tnc-dock -c "node bin/synz.js run --rm alpine:3.20 echo shared-ok" | tee out.txt
+          grep -q shared-ok out.txt
+          sg tnc-dock -c "node bin/synz.js dock status"
+      - name: System-wide settings
+        run: |
+          sudo env "PATH=$PATH" node bin/synz.js dock config --mirror https://mirror.gcr.io
+          test "$(sudo stat -c '%a %G' /etc/synz/config.json)" = "640 tnc-dock"
+          sg tnc-dock -c "node bin/synz.js dock config" | tee cfg.txt
+          grep -q mirror.gcr.io cfg.txt
+          if sg tnc-dock -c "node bin/synz.js dock config --mirror https://x.example" 2>&1 | grep -q 'with sudo'; then echo 'non-root write refused'; else echo 'expected a sudo hint'; exit 1; fi
+      - name: Secret Service round trip
+        run: dbus-run-session -- sh -c 'echo ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node tests/platform/linux-secret.js'
+      - name: Stop and remove the service
+        if: always()
+        run: |
+          sudo journalctl -u tnc-dock.service --no-pager | tail -50 || true
+          sudo env "PATH=$PATH" node bin/synz.js dock autostart off || true
+          sudo systemctl stop tnc-dock.service || true
+
+  # Rootless mode: the engine as the normal runner user, no sudo for dock itself.
+  # sudo only prepares the machine the way a user would once (packages, subuids, AppArmor).
+  dock-linux-rootless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TNC_REQUIRE_LOGIN: 'off'
+      TNC_SHIM: /usr/local/bin/tnc-shim
+      TNC_DOCK_ROOTLESS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - name: Prepare the machine (once, as an admin would)
+        run: |
+          npm ci
+          sudo apt-get update -q
+          sudo apt-get install -y -q crun iproute2 iptables uidmap passt
+          sudo gcc -O2 -Wall -o "$TNC_SHIM" native/tnc-shim/shim.c
+          grep -q "^$USER:" /etc/subuid || sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # a systemd user manager, as a desktop login has: dock gets a delegated cgroup (limits) from it
+          sudo loginctl enable-linger "$USER"
+          for i in $(seq 1 30); do test -S "/run/user/$(id -u)/bus" && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Engine as the runner user
+        run: |
+          node -e "const p=require('./src/dock/linux/host').rootlessProblems(); if (p.length) { console.log(p.join('\n')); process.exit(1); } console.log('rootless ready')"
+          node bin/synz.js dock start
+          node bin/synz.js system info | tee info.txt
+          grep -q rootless info.txt
+      - name: Run, build, ports, networks
+        run: |
+          set -e
+          T="node bin/synz.js"
+          $T run --rm alpine:3.20 echo rootless-ok | grep -q rootless-ok
+          # limits through the delegated cgroup (systemd user scope)
+          test "$($T run --rm -m 64m alpine:3.20 cat /sys/fs/cgroup/memory.max)" = 67108864
+          test "$($T run --rm --pids-limit 50 alpine:3.20 cat /sys/fs/cgroup/pids.max)" = 50
+          mkdir -p img && printf 'FROM alpine:3.20\nRUN rm /etc/motd\n' > img/Containerfile
+          $T build -q -t rl-img img
+          test "$($T run --rm rl-img sh -c 'test -e /etc/motd && echo present || echo gone')" = gone
+          $T run -d --name rl-web -p 18095:80 nginx:alpine
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18095/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18095/ | grep -q nginx
+          $T network create rl-net && $T network connect rl-net rl-web
+          $T run --rm --network rl-net alpine:3.20 wget -q -O /dev/null http://rl-web/
+          # embedded DNS: 127.0.0.11 answers names on the network and forwards the rest
+          $T run --rm --network rl-net alpine:3.20 cat /etc/resolv.conf | grep -q "nameserver 127.0.0.11"
+          $T run --rm --network rl-net alpine:3.20 nslookup rl-web 127.0.0.11 | grep -q "^Address: 172"
+          $T run --rm --network rl-net alpine:3.20 nslookup github.com 127.0.0.11 | grep -q "^Address"
+          $T dock stop && $T dock start
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18095/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18095/ | grep -q nginx
+          $T rm -f rl-web && $T network rm rl-net
+          $T dock reset --yes
+      - name: Logs
+        if: always()
+        run: |
+          tail -100 ~/.synz/dock/dock.log || true
+          tail -50 ~/.synz/dock/rootless/holder.log ~/.synz/dock/rootless/net.log 2>/dev/null || true

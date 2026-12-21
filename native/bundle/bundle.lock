@@ -1,0 +1,56 @@
+# dock bundle inputs, pinned by sha256. native/bundle/build.sh refuses anything else.
+# Alpine 3.20.10 (https://dl-cdn.alpinelinux.org/alpine/v3.20/...), crun 1.14.4 (GitHub, GPG-checked).
+#
+# base <arch> <name> <sha256> <url>
+base x86_64 vmlinuz-virt be523954ad673a78c9cdfd3d473a8d39609f5901adfcc68402c67dc037a64c7e https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/netboot-3.20.10/vmlinuz-virt
+base x86_64 initramfs-virt 753108c476889bdd37bb220352b57d19145a56b261aded262ee3a0dc00de05cd https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/netboot-3.20.10/initramfs-virt
+base x86_64 modloop-virt a6ed1699b1c8c863fe57543263480ee3835c083b8202251d3919d1817a3c5358 https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/netboot-3.20.10/modloop-virt
+base x86_64 minirootfs.tar.gz 0d44a414245f043ae56872a23762e6c9bee585da2cbe4aa81cbd0331eaf53223 https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-minirootfs-3.20.10-x86_64.tar.gz
+base x86_64 crun 4f170aaa10d2ef02560cfb60b67ddfa1a83b1b4f7018227e9cb23a6af3955ec1 https://github.com/containers/crun/releases/download/1.14.4/crun-1.14.4-linux-amd64
+base aarch64 vmlinuz-virt 573d0eb4713fc7b631e7242a95fa9d048c60365993658b24d5106a69d0a0e7f2 https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/netboot-3.20.10/vmlinuz-virt
+base aarch64 initramfs-virt 90f5159c2cbf81b5d6ad7b14a314815589a7077d0e8fa4e8aa0403c3fef458ae https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/netboot-3.20.10/initramfs-virt
+base aarch64 modloop-virt 3bd7260becc8629d2692261c374256c5478d1667feec7897fe4318152c4ca62b https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/netboot-3.20.10/modloop-virt
+base aarch64 minirootfs.tar.gz 61ac877fdbcee6914731bc22a4ed5668ea3470f201f97a7078931c48b71bbeec https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.10-aarch64.tar.gz
+base aarch64 crun 308f8719055de178897f66cbb72d6a02567050ac645dd5eca52f48de347dda6c https://github.com/containers/crun/releases/download/1.14.4/crun-1.14.4-linux-arm64
+
+# apk <arch> <package-version> <sha256>   (from .../v3.20/main/<arch>/<package-version>.apk)
+apk aarch64 libcap2-2.78-r0           80cfbaffa9b278a4a4cbb0ebe0290232925dcaa9d6b45673b2b1cd6c6d92b200
+apk aarch64 zstd-libs-1.5.6-r0        accb18819efcfaead2c9e04ec632ab3941bbe03af44af1754f65b7321030de70
+apk aarch64 libelf-0.191-r0           3d341767deb1b97b606a12576729299a8a29e46c85af1d40989516f5fec8573e
+apk aarch64 libmnl-1.0.5-r2           0136c982ed2e1b1daa3f0c8f5857584796eb627e7feec67bf0df48cfc0d22e80
+apk aarch64 iproute2-minimal-6.9.0-r0 9fbd717deee77e795ec805abb53426ceb230f7716c31507f7f87781a1d411faa
+apk aarch64 libnftnl-1.2.6-r0         a2df3702ab7809899486be6d1d2366d1c50ba2862523fd092bf4088aa3a47672
+apk aarch64 libxtables-1.8.10-r3      49999935f1f5175068823fea77d15e06ea1924cb9836f97f04567811c403eaba
+apk aarch64 iptables-1.8.10-r3        8847bfc716cdeef79c2829dc1e850447e0289137d3472e26a6f7fa5ce69e51be
+apk aarch64 libcom_err-1.47.0-r5      fcfaf6d0ab9c4074d765f298f2b7b14c162709e55b79740635f1990f9f69c865
+apk aarch64 e2fsprogs-libs-1.47.0-r5  16d1de6bacdbe102d900c12f6dbf92863ec67a035d0e0d1ca6e0c0b9196f96d4
+apk aarch64 busybox-static-1.36.1-r31    1d8e7a7fc2ed69bdb8eb7be9d962489c21a0f75b72d8a325437c8a09d4cfac70
+apk aarch64 e2fsprogs-1.47.0-r5       610f68cc46a63fd60124c85adf09b8ccd80e97f9d624b641aaa2006139e76fca
+apk x86_64 busybox-static-1.36.1-r31     1ca8a2894b073edea2a04231f335ad48795f92617c5eacae59458c51202068ed
+apk x86_64 e2fsprogs-1.47.0-r5         141a2773915b03451823a831060efb5eb846156b892f807b3dd6b4481566ce56
+apk x86_64 e2fsprogs-libs-1.47.0-r5    bd032e8ab0e051315eb6fc15b03893ca35982239d3bc4693819a8eccda245c73
+apk x86_64 iproute2-minimal-6.9.0-r0   b2ba2ad62547815cef82e82e80d264c69e5a3f954e71aff284fbb29e48ac3ab8
+apk x86_64 iptables-1.8.10-r3          f08fec06cf6cc580a16bbed6dea73d660b00eb94156ac2960bb2646548608c99
+apk x86_64 libcap2-2.78-r0             8ec50cd7887f19c6936dd25a48796c5aa60dec019809b7813f9173aecabd1b43
+apk x86_64 libcom_err-1.47.0-r5        ad83dcd9814f089b6556d20af105e975e97b380c3c563c1bd20c1d5368f91b86
+apk x86_64 libelf-0.191-r0             e461982ca43d02056977d2d2442b87ef6a938f97802ba3590e1439ebbd502430
+apk x86_64 libmnl-1.0.5-r2             7176c398245aab484e1c665a18f3287ca4185eaa9c8410cc007018f91a2ec019
+apk x86_64 libnftnl-1.2.6-r0           dc45a94a654cc9208cd659e7b315ced4f7c62629a5c884d9eccc270ef2c69f4b
+apk x86_64 libxtables-1.8.10-r3        12b255f468d22dd8cd21592dbc6696ce7eec82082d76b4c15d53ff941f24962e
+apk x86_64 zstd-libs-1.5.6-r0          69793fd27f1b83c4ab1b31e02bc3f8b5a6d4f9c3508aece8a259f475e196c475
+
+# Kernel modules for the MicroVM, by name; dependencies and order come from the
+# modloop's modules.dep, built-in modules are skipped.
+module vsock vmw_vsock_virtio_transport virtio_net af_packet tun
+module overlay veth bridge
+module nf_tables nft_chain_nat nft_masq nft_compat nft_ct xt_MASQUERADE xt_conntrack xt_REDIRECT
+module ext4 virtio_blk virtio_balloon
+module binfmt_misc
+# Kubernetes (thinknsh k8s) and encrypted overlays: VXLAN; the iptables matches and
+# targets kube-proxy, flannel and network policies use; nftables kube-proxy; IPsec (ESP,
+# AES-GCM) and WireGuard
+module vxlan xt_comment xt_multiport xt_mark xt_addrtype xt_statistic xt_tcpudp xt_nat xt_physdev xt_set
+module ip_set ip_set_hash_ip ip_set_hash_net ip_set_hash_ipport ip_set_bitmap_port br_netfilter
+module nft_numgen nft_fib_inet nft_fib_ipv4 nft_fib_ipv6 nft_reject_inet nft_reject_ipv4 ipt_REJECT xt_limit xt_connmark xt_CT
+module xt_NFLOG nfnetlink_log nf_conntrack_netlink iptable_nat iptable_filter iptable_mangle ip6table_nat ip6table_filter
+module xfrm_user esp4 wireguard dummy

@@ -1,0 +1,22 @@
+SYNZ
+Copyright 2025-2026 Raman Singh and SYNZ Authors (https://synz.dev)
+
+This product includes software developed for SYNZ and earlier ThinkNCollab Inc.
+container-engine work, licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------------
+Included / Referenced Third-Party Components
+--------------------------------------------------------------------------------
+
+1. Default container seccomp profile (src/dock/runtime/seccomp-profile.json)
+   - Source: Moby Project (https://github.com/moby/profiles)
+   - License: Apache-2.0 (see src/dock/runtime/seccomp-profile.LICENSE)
+
+2. Separate Runtime Bundle Binaries (downloaded/packaged via native/bundle/bundle.lock)
+   These standalone tools are executed as external binaries and are not linked
+   into the SYNZ JavaScript/Swift/Objective-C source codebase. Each retains its
+   own upstream license and source availability:
+   - crun (https://github.com/containers/crun) — LGPL-2.1-or-later
+   - Alpine Linux kernel, BusyBox, iproute2, iptables, and base APK packages
+     (https://alpinelinux.org, https://dl-cdn.alpinelinux.org) — GPL-2.0 /
+     respective upstream open-source licenses.
